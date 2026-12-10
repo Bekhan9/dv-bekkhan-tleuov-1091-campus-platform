@@ -35,6 +35,7 @@ class Settings:
     log_level: str
     log_format: str
     password_min_length: int
+    password_require_symbol: bool = False
 
     @property
     def db_engine(self) -> str:
@@ -85,5 +86,6 @@ def load_settings() -> Settings:
         secret_key=secret_key,
         log_level=(env("LOG_LEVEL", "INFO") or "INFO").upper(),
         log_format=(env("LOG_FORMAT", "json") or "json").lower(),
-        password_min_length=int(env("PASSWORD_MIN_LENGTH", "12") or 12),
+        password_min_length=int(env("PASSWORD_MIN_LENGTH", "13") or 13),
+        password_require_symbol=(env("PASSWORD_REQUIRE_SYMBOL", "false") or "false").lower() in ("true", "yes", "1"),
     )

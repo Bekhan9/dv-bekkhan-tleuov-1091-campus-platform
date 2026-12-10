@@ -86,3 +86,12 @@ def test_secrets_from_files(tmp_path, monkeypatch):
     assert s.secret_key == GOOD_KEY
     assert s.db_url == "postgresql+psycopg://app_rw:p%40ss%2Fword@db:5432/campus"
     assert s.db_engine == "postgresql"
+
+
+def test_variant_password_policy(client):
+    accepted = client.post("/api/admin/check-password", json={"password": "ForumDemo2026"}).json()
+    rejected = client.post("/api/admin/check-password", json={"password": "ShortDemo123"}).json()
+    assert accepted["ok"] is True
+    assert accepted["min_length"] == 13
+    assert rejected["ok"] is False
+    assert check_password("ForumDemo2026", require_symbol=True)["ok"] is False
