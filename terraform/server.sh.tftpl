@@ -1,0 +1,66 @@
+#!/bin/bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive AWS_DEFAULT_REGION=${region}
+apt-get -o Acquire::Retries=5 update -qq
+apt-get install -y -qq curl unzip iptables ca-certificates
+cat >/etc/sysctl.d/90-dv-forward.conf <<'SYSCTL'
+net.ipv4.ip_forward=1
+SYSCTL
+sysctl --system >/dev/null
+cat >/usr/local/sbin/dv-nat <<'NAT'
+#!/bin/bash
+set -euo pipefail
+iface=$(ip route show default | awk '/default/ {print $5; exit}')
+iptables -t nat -C POSTROUTING -s ${private_cidr} ! -d ${vpc_cidr} -o "$iface" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s ${private_cidr} ! -d ${vpc_cidr} -o "$iface" -j MASQUERADE
+iptables -C FORWARD -s ${private_cidr} -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -s ${private_cidr} -j ACCEPT
+iptables -C FORWARD -d ${private_cidr} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -d ${private_cidr} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+NAT
+chmod 755 /usr/local/sbin/dv-nat
+cat >/etc/systemd/system/dv-nat.service <<'UNIT'
+[Unit]
+Description=Private subnet NAT forwarding
+Wants=network-online.target
+After=network-online.target
+Before=k3s.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dv-nat
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now dv-nat.service
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+curl -fsSL --retry 5 https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o "$work/aws.zip"
+unzip -q "$work/aws.zip" -d "$work"
+"$work/aws/install" --update
+mkdir -p /etc/rancher/k3s
+cat >/etc/rancher/k3s/config.yaml <<'K3S'
+node-name: ${prefix}-server
+node-ip: ${server_ip}
+advertise-address: ${server_ip}
+tls-san:
+  - ${server_ip}
+secrets-encryption: true
+node-label:
+  - "workload-tier=public"
+K3S
+curl -fsSL --retry 5 https://get.k3s.io -o "$work/install-k3s.sh"
+INSTALL_K3S_CHANNEL=stable sh "$work/install-k3s.sh" server
+for i in $(seq 1 90); do
+  if test -s /var/lib/rancher/k3s/server/node-token && k3s kubectl get --raw=/readyz >/dev/null 2>&1; then break; fi
+  sleep 5
+done
+test -s /var/lib/rancher/k3s/server/node-token
+imds=$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+id=$(curl -fsS -H "X-aws-ec2-metadata-token: $imds" http://169.254.169.254/latest/meta-data/instance-id)
+# Avoid storing the join token in Terraform state, git or cloud-init output.
+for i in $(seq 1 30); do
+  if aws ssm put-parameter --name "/${prefix}/bootstrap/$id" --type SecureString --value "$(cat /var/lib/rancher/k3s/server/node-token)" --overwrite >/dev/null; then
+    echo 'Server bootstrap complete'; exit 0
+  fi
+  sleep 10
+done
+exit 1
