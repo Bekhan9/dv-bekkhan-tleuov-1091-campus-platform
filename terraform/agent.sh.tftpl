@@ -1,0 +1,35 @@
+#!/bin/bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive AWS_DEFAULT_REGION=${region}
+for i in $(seq 1 90); do
+  if curl -fsS --connect-timeout 5 --max-time 10 https://get.k3s.io -o /dev/null; then break; fi
+  sleep 5
+done
+apt-get -o Acquire::Retries=10 update -qq
+apt-get install -y -qq curl unzip ca-certificates
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+curl -fsSL --retry 5 https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o "$work/aws.zip"
+unzip -q "$work/aws.zip" -d "$work"
+"$work/aws/install" --update
+mkdir -p /etc/rancher/k3s
+umask 077
+for i in $(seq 1 90); do
+  if aws ssm get-parameter --name "/${prefix}/bootstrap/${server_id}" --with-decryption --query 'Parameter.Value' --output text > "$work/token" 2>/dev/null && test -s "$work/token"; then
+    install -m 600 "$work/token" /etc/rancher/k3s/join-token
+    break
+  fi
+  sleep 10
+done
+test -s /etc/rancher/k3s/join-token
+cat >/etc/rancher/k3s/config.yaml <<'K3S'
+server: https://${server_ip}:6443
+token-file: /etc/rancher/k3s/join-token
+node-name: ${prefix}-agent
+node-ip: ${agent_ip}
+node-label:
+  - "workload-tier=private"
+K3S
+curl -fsSL --retry 5 https://get.k3s.io -o "$work/install-k3s.sh"
+INSTALL_K3S_CHANNEL=stable sh "$work/install-k3s.sh" agent
+echo 'Agent bootstrap complete'
