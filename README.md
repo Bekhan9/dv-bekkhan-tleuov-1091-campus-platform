@@ -1,4 +1,4 @@
-# campus-app — final project template
+# Q&A forum — DevOps 2 Final Project
 
 > **CSS4003 DevOps 2 — Final Project template (Narxoz University).** Click **“Use this template”** to create your own public repo.
 > Assignment: [final-project.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project.pdf) · Rubric: [final-project-rubric.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project-rubric.pdf) · Report template: [final-project-report-template.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project-report-template.pdf) · Free tier guide: [free-tier-guide.pdf](https://weeebdev-edu.github.io/css4003/pdfs/free-tier-guide.pdf)
@@ -14,6 +14,8 @@ as a portfolio). Read your course's final-project assignment for the exact
 requirements and your personal variant.
 
 ## What the app does
+
+The Q&A forum stores questions. Each item contains a question title and its details. Attachments and analytics are supported.
 
 - Stores **items** (title, description) in a relational database:
   **PostgreSQL** or **MySQL**.
@@ -70,7 +72,7 @@ secrets are mounted).
 | `APP_OWNER` | no | `Ivanov Ivan (230103001)` | **Put your name and ID here.** Shown on `/` and `/info`. |
 | `APP_VERSION`, `GIT_SHA` | no | set by your CI | Shown on `/info`; useful to prove which release is running. |
 | `LOG_LEVEL`, `LOG_FORMAT` | no | `INFO`, `json` | Logging. Keep JSON in production. |
-| `PASSWORD_MIN_LENGTH` | no | `12` | Used by the password checker. |
+| `PASSWORD_MIN_LENGTH` | no | `13` | Used by the password checker. |
 
 Cloud credentials are **not** configured here. boto3 (AWS) and
 google-cloud-storage (GCP) use their default credential chains: an instance
