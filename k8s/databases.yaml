@@ -1,0 +1,148 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dv-bekkhan-tleuov-1091-pg-init
+  namespace: dv-bekkhan-tleuov-1091
+data:
+  10-init.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+    \getenv admin_pw ADMIN_PASSWORD
+    \getenv rw_pw DB_PASSWORD
+    \getenv ro_pw RO_PASSWORD
+    SET password_encryption = 'scram-sha-256';
+    CREATE ROLE admin LOGIN PASSWORD :'admin_pw';
+    CREATE ROLE app_rw LOGIN PASSWORD :'rw_pw' CONNECTION LIMIT 50;
+    CREATE ROLE app_ro LOGIN PASSWORD :'ro_pw' CONNECTION LIMIT 10;
+    REVOKE ALL ON DATABASE campus FROM PUBLIC;
+    GRANT CONNECT ON DATABASE campus TO admin, app_rw, app_ro;
+    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+    GRANT USAGE, CREATE ON SCHEMA public TO admin;
+    GRANT USAGE ON SCHEMA public TO app_rw, app_ro;
+    SET ROLE admin;
+    CREATE TABLE public.items (
+      id SERIAL PRIMARY KEY,
+      title VARCHAR(200) NOT NULL,
+      description TEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL,
+      attachment_key VARCHAR(300),
+      attachment_name VARCHAR(200),
+      attachment_type VARCHAR(100)
+    );
+    GRANT SELECT, INSERT, UPDATE, DELETE ON public.items TO app_rw;
+    GRANT USAGE, SELECT ON SEQUENCE public.items_id_seq TO app_rw;
+    GRANT SELECT ON public.items TO app_ro;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_rw;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app_ro;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO app_rw;
+    RESET ROLE;
+    SQL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-bekkhan-tleuov-1091-postgres
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  selector: {app: dv-bekkhan-tleuov-1091-postgres}
+  ports: [{port: 5432, targetPort: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dv-bekkhan-tleuov-1091-postgres
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  serviceName: dv-bekkhan-tleuov-1091-postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: dv-bekkhan-tleuov-1091-postgres}
+  template:
+    metadata:
+      labels: {app: dv-bekkhan-tleuov-1091-postgres}
+    spec:
+      nodeSelector: {workload-tier: private}
+      containers:
+        - name: postgres
+          image: postgres:17.6
+          ports: [{containerPort: 5432}]
+          env:
+            - {name: POSTGRES_DB, value: campus}
+            - {name: POSTGRES_USER, value: postgres}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: dv-bekkhan-tleuov-1091-runtime, key: POSTGRES_PASSWORD}}
+            - name: ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: dv-bekkhan-tleuov-1091-runtime, key: ADMIN_PASSWORD}}
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: dv-bekkhan-tleuov-1091-runtime, key: DB_PASSWORD}}
+            - name: RO_PASSWORD
+              valueFrom: {secretKeyRef: {name: dv-bekkhan-tleuov-1091-runtime, key: RO_PASSWORD}}
+          resources:
+            requests: {cpu: 200m, memory: 256Mi}
+            limits: {cpu: '1', memory: 1Gi}
+          readinessProbe:
+            exec: {command: [pg_isready, -h, '127.0.0.1', -U, postgres, -d, campus]}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: pgdata, mountPath: /var/lib/postgresql/data}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes:
+        - name: init
+          configMap: {name: dv-bekkhan-tleuov-1091-pg-init, defaultMode: 365}
+  volumeClaimTemplates:
+    - metadata: {name: pgdata}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-bekkhan-tleuov-1091-clickhouse
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  selector: {app: dv-bekkhan-tleuov-1091-clickhouse}
+  ports: [{port: 8123, targetPort: 8123}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dv-bekkhan-tleuov-1091-clickhouse
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  serviceName: dv-bekkhan-tleuov-1091-clickhouse
+  replicas: 1
+  selector:
+    matchLabels: {app: dv-bekkhan-tleuov-1091-clickhouse}
+  template:
+    metadata:
+      labels: {app: dv-bekkhan-tleuov-1091-clickhouse}
+    spec:
+      nodeSelector: {workload-tier: private}
+      containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:25.3
+          ports: [{containerPort: 8123}, {containerPort: 9000}]
+          env:
+            - {name: CLICKHOUSE_DB, value: campus}
+            - {name: CLICKHOUSE_USER, value: analytics}
+            - {name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT, value: '1'}
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom: {secretKeyRef: {name: dv-bekkhan-tleuov-1091-runtime, key: CLICKHOUSE_PASSWORD}}
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {cpu: '1', memory: 3Gi}
+          readinessProbe:
+            httpGet: {path: /ping, port: 8123}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: chdata, mountPath: /var/lib/clickhouse}
+  volumeClaimTemplates:
+    - metadata: {name: chdata}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources: {requests: {storage: 5Gi}}

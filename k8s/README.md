@@ -1,0 +1,5 @@
+# Kubernetes deployment
+
+Two application replicas run on k3s. PostgreSQL and ClickHouse are private StatefulSets with local-path PVCs. The database initialization creates an admin-owned schema with DML-only app_rw and read-only app_ro. The app uses S3 for attachments. HPA targets 50% CPU. Runtime credentials are generated once in SSM SecureString and synchronized from the EC2 instance role, not committed to Git. Deploy an existing ECR image with `bash ops/deploy.sh <full-git-sha>`.
+
+The manifest placeholders are substituted by the deploy script. ECR authentication expires after 12 hours; rerun the secret synchronization before a new image pull, or automate refresh. The database volumes are node-local, not highly available: an agent outage interrupts database access. Drain tests should preserve the database or demonstrate app-pod rescheduling separately. Do not delete PVCs when stopping the instances. The public HTTP endpoint is an unauthenticated course demo: use synthetic data only and stop access after testing. Password-policy enforcement on database credential changes, rotation, backups, alert tests, CI/CD and logging are separate operational tasks.
