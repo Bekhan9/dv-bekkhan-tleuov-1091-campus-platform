@@ -1,0 +1,377 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dv-bekkhan-tleuov-1091-prometheus-config
+  namespace: dv-bekkhan-tleuov-1091
+data:
+  prometheus.yml: "global:\n  scrape_interval: 15s\n  evaluation_interval: 15s\nrule_files:\n\
+    - /etc/prometheus/alerts.yml\nscrape_configs:\n- job_name: app\n  kubernetes_sd_configs:\n\
+    \  - role: pod\n    namespaces:\n      names:\n      - dv-bekkhan-tleuov-1091\n\
+    \  relabel_configs:\n  - source_labels:\n    - __meta_kubernetes_pod_label_app\n\
+    \    action: keep\n    regex: dv-bekkhan-tleuov-1091-app\n  - source_labels:\n\
+    \    - __meta_kubernetes_pod_container_port_name\n    action: keep\n    regex:\
+    \ http\n  - source_labels:\n    - __meta_kubernetes_pod_phase\n    action: keep\n\
+    \    regex: Running\n  - source_labels:\n    - __meta_kubernetes_pod_name\n  \
+    \  target_label: pod\n  - source_labels:\n    - __meta_kubernetes_pod_node_name\n\
+    \    target_label: node\n- job_name: node\n  kubernetes_sd_configs:\n  - role:\
+    \ pod\n    namespaces:\n      names:\n      - dv-bekkhan-tleuov-1091\n  relabel_configs:\n\
+    \  - source_labels:\n    - __meta_kubernetes_pod_label_app\n    action: keep\n\
+    \    regex: dv-bekkhan-tleuov-1091-node-exporter\n  - source_labels:\n    - __meta_kubernetes_pod_container_port_name\n\
+    \    action: keep\n    regex: metrics\n  - source_labels:\n    - __meta_kubernetes_pod_phase\n\
+    \    action: keep\n    regex: Running\n  - source_labels:\n    - __meta_kubernetes_pod_name\n\
+    \    target_label: pod\n  - source_labels:\n    - __meta_kubernetes_pod_node_name\n\
+    \    target_label: node\n- job_name: postgres\n  kubernetes_sd_configs:\n  - role:\
+    \ pod\n    namespaces:\n      names:\n      - dv-bekkhan-tleuov-1091\n  relabel_configs:\n\
+    \  - source_labels:\n    - __meta_kubernetes_pod_label_app\n    action: keep\n\
+    \    regex: dv-bekkhan-tleuov-1091-postgres-exporter\n  - source_labels:\n   \
+    \ - __meta_kubernetes_pod_container_port_name\n    action: keep\n    regex: metrics\n\
+    \  - source_labels:\n    - __meta_kubernetes_pod_phase\n    action: keep\n   \
+    \ regex: Running\n  - source_labels:\n    - __meta_kubernetes_pod_name\n    target_label:\
+    \ pod\n  - source_labels:\n    - __meta_kubernetes_pod_node_name\n    target_label:\
+    \ node\n"
+  alerts.yml: "groups:\n- name: dv-bekkhan-tleuov-1091-alerts\n  rules:\n  - alert:\
+    \ HighErrorRate\n    expr: 100 * sum(rate(http_requests_total{job=\"app\",status=~\"\
+    5..\"}[2m])) / clamp_min(sum(rate(http_requests_total{job=\"app\"}[2m])),\n  \
+    \    0.000001) > 3\n    for: 1m\n    labels:\n      severity: warning\n    annotations:\n\
+    \      summary: HTTP 5xx rate above 3 percent\n  - alert: HighP95Latency\n   \
+    \ expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"\
+    app\"}[2m])))\n      > 0.300\n    for: 1m\n    labels:\n      severity: warning\n\
+    \    annotations:\n      summary: p95 latency above 300 ms\n  - alert: DatabaseDown\n\
+    \    expr: (min(db_up{job=\"app\"}) == 0) or (pg_up{job=\"postgres\"} == 0) or\
+    \ absent(db_up{job=\"app\"})\n    for: 1m\n    labels:\n      severity: critical\n\
+    \    annotations:\n      summary: Database unreachable or app metrics absent\n"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dv-bekkhan-tleuov-1091-prometheus
+  namespace: dv-bekkhan-tleuov-1091
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dv-bekkhan-tleuov-1091-prometheus
+  namespace: dv-bekkhan-tleuov-1091
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dv-bekkhan-tleuov-1091-prometheus
+  namespace: dv-bekkhan-tleuov-1091
+subjects:
+- kind: ServiceAccount
+  name: dv-bekkhan-tleuov-1091-prometheus
+  namespace: dv-bekkhan-tleuov-1091
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dv-bekkhan-tleuov-1091-prometheus
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dv-bekkhan-tleuov-1091-prometheus-data
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 3Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dv-bekkhan-tleuov-1091-prometheus
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dv-bekkhan-tleuov-1091-prometheus
+  template:
+    metadata:
+      labels:
+        app: dv-bekkhan-tleuov-1091-prometheus
+    spec:
+      containers:
+      - name: prometheus
+        image: prom/prometheus:v3.5.0
+        args:
+        - --config.file=/etc/prometheus/prometheus.yml
+        - --storage.tsdb.path=/prometheus
+        - --storage.tsdb.retention.time=3d
+        ports:
+        - name: http
+          containerPort: 9090
+        volumeMounts:
+        - name: config
+          mountPath: /etc/prometheus
+          readOnly: true
+        - name: data
+          mountPath: /prometheus
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      automountServiceAccountToken: true
+      serviceAccountName: dv-bekkhan-tleuov-1091-prometheus
+      nodeSelector:
+        workload-tier: public
+      securityContext:
+        fsGroup: 65534
+      volumes:
+      - name: config
+        configMap:
+          name: dv-bekkhan-tleuov-1091-prometheus-config
+      - name: data
+        persistentVolumeClaim:
+          claimName: dv-bekkhan-tleuov-1091-prometheus-data
+  strategy:
+    type: Recreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-bekkhan-tleuov-1091-prometheus
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  selector:
+    app: dv-bekkhan-tleuov-1091-prometheus
+  ports:
+  - name: http
+    port: 9090
+    targetPort: 9090
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: dv-bekkhan-tleuov-1091-node-exporter
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  selector:
+    matchLabels:
+      app: dv-bekkhan-tleuov-1091-node-exporter
+  template:
+    metadata:
+      labels:
+        app: dv-bekkhan-tleuov-1091-node-exporter
+    spec:
+      automountServiceAccountToken: false
+      hostPID: true
+      containers:
+      - name: node-exporter
+        image: prom/node-exporter:v1.9.1
+        args:
+        - --path.rootfs=/host
+        - --web.listen-address=:9100
+        ports:
+        - name: metrics
+          containerPort: 9100
+        volumeMounts:
+        - name: root
+          mountPath: /host
+          readOnly: true
+          mountPropagation: HostToContainer
+        resources:
+          requests:
+            cpu: 30m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+      volumes:
+      - name: root
+        hostPath:
+          path: /
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dv-bekkhan-tleuov-1091-postgres-exporter
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dv-bekkhan-tleuov-1091-postgres-exporter
+  template:
+    metadata:
+      labels:
+        app: dv-bekkhan-tleuov-1091-postgres-exporter
+    spec:
+      containers:
+      - name: postgres-exporter
+        image: prometheuscommunity/postgres-exporter:v0.17.1
+        env:
+        - name: DATA_SOURCE_URI
+          value: dv-bekkhan-tleuov-1091-postgres:5432/campus?sslmode=disable
+        - name: DATA_SOURCE_USER
+          value: app_ro
+        - name: DATA_SOURCE_PASS
+          valueFrom:
+            secretKeyRef:
+              name: dv-bekkhan-tleuov-1091-runtime
+              key: RO_PASSWORD
+        ports:
+        - name: metrics
+          containerPort: 9187
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dv-bekkhan-tleuov-1091-grafana-config
+  namespace: dv-bekkhan-tleuov-1091
+data:
+  datasources.yaml: "apiVersion: 1\ndatasources:\n- access: proxy\n  editable: false\n\
+    \  isDefault: true\n  name: Prometheus\n  type: prometheus\n  uid: forum-prometheus\n\
+    \  url: http://dv-bekkhan-tleuov-1091-prometheus:9090\n"
+  dashboards.yaml: "apiVersion: 1\nproviders:\n- name: forum\n  options:\n    path:\
+    \ /etc/grafana/dashboards\n  type: file\n"
+  red.json: '{"title": "Q&A Forum - RED", "uid": "dv-bekkhan-tleuov-1091-red", "schemaVersion":
+    39, "version": 1, "refresh": "15s", "panels": [{"id": 1, "title": "Request rate",
+    "type": "timeseries", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8}, "datasource":
+    {"type": "prometheus", "uid": "forum-prometheus"}, "targets": [{"refId": "A",
+    "expr": "sum(rate(http_requests_total{job=\"app\"}[2m]))"}], "fieldConfig": {"defaults":
+    {"unit": "reqps"}, "overrides": []}, "options": {}}, {"id": 2, "title": "HTTP
+    error rate", "type": "timeseries", "gridPos": {"x": 12, "y": 0, "w": 12, "h":
+    8}, "datasource": {"type": "prometheus", "uid": "forum-prometheus"}, "targets":
+    [{"refId": "A", "expr": "100 * sum(rate(http_requests_total{job=\"app\",status=~\"5..\"}[2m]))
+    / clamp_min(sum(rate(http_requests_total{job=\"app\"}[2m])), 0.000001)"}], "fieldConfig":
+    {"defaults": {"unit": "percent"}, "overrides": []}, "options": {}}, {"id": 3,
+    "title": "p95 latency", "type": "timeseries", "gridPos": {"x": 0, "y": 8, "w":
+    12, "h": 8}, "datasource": {"type": "prometheus", "uid": "forum-prometheus"},
+    "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"app\"}[2m])))"}],
+    "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "options": {}}, {"id":
+    4, "title": "Database available", "type": "timeseries", "gridPos": {"x": 12, "y":
+    8, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "forum-prometheus"},
+    "targets": [{"refId": "A", "expr": "pg_up{job=\"postgres\"}"}], "fieldConfig":
+    {"defaults": {"unit": "none"}, "overrides": []}, "options": {}}], "time": {"from":
+    "now-30m", "to": "now"}}'
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dv-bekkhan-tleuov-1091-grafana-data
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dv-bekkhan-tleuov-1091-grafana
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dv-bekkhan-tleuov-1091-grafana
+  template:
+    metadata:
+      labels:
+        app: dv-bekkhan-tleuov-1091-grafana
+    spec:
+      containers:
+      - name: grafana
+        image: grafana/grafana:12.1.1
+        ports:
+        - name: http
+          containerPort: 3000
+        env:
+        - name: GF_SECURITY_ADMIN_USER
+          value: admin
+        - name: GF_SECURITY_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: dv-bekkhan-tleuov-1091-grafana-auth
+              key: password
+        - name: GF_USERS_ALLOW_SIGN_UP
+          value: 'false'
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/grafana
+        - name: config
+          mountPath: /etc/grafana/provisioning/datasources/datasources.yaml
+          subPath: datasources.yaml
+          readOnly: true
+        - name: config
+          mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml
+          subPath: dashboards.yaml
+          readOnly: true
+        - name: dashboards
+          mountPath: /etc/grafana/dashboards
+          readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      automountServiceAccountToken: false
+      nodeSelector:
+        workload-tier: public
+      securityContext:
+        fsGroup: 472
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: dv-bekkhan-tleuov-1091-grafana-data
+      - name: config
+        configMap:
+          name: dv-bekkhan-tleuov-1091-grafana-config
+          items:
+          - key: datasources.yaml
+            path: datasources.yaml
+          - key: dashboards.yaml
+            path: dashboards.yaml
+          - key: red.json
+            path: red.json
+      - name: dashboards
+        configMap:
+          name: dv-bekkhan-tleuov-1091-grafana-config
+          items:
+          - key: red.json
+            path: red.json
+  strategy:
+    type: Recreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-bekkhan-tleuov-1091-grafana
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  selector:
+    app: dv-bekkhan-tleuov-1091-grafana
+  ports:
+  - name: http
+    port: 3000
+    targetPort: 3000

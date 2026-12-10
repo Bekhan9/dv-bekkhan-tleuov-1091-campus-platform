@@ -1,0 +1,5 @@
+# Monitoring
+
+The Kubernetes stack discovers application replicas, node exporters and the PostgreSQL exporter. The RED dashboard contains request rate, HTTP error rate and p95 latency. Alert thresholds are 3% HTTP 5xx and 0.300 seconds p95, with a database availability alert. Both services are internal ClusterIP services; access through `bash ops/monitoring-tunnel.sh`. Grafana credentials reside in SSM Parameter Store, not Git. Prometheus and Grafana use local-path PVCs on the control-plane node. The exporter uses the existing read-only database role; privileged collectors may be limited. Alertmanager notification delivery and a controlled alert firing test are separate validation tasks.
+
+`stack.yaml` is the deployed configuration. `prometheus.yml`, `alerts.yml` and `red-dashboard.json` are readable copies/import artifacts; keep them synchronized with the stack. Node exporter requires a read-only host filesystem mount and host PID access to observe the host; this is an intentional monitoring trade-off.

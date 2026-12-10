@@ -1,0 +1,26 @@
+groups:
+- name: dv-bekkhan-tleuov-1091-alerts
+  rules:
+  - alert: HighErrorRate
+    expr: 100 * sum(rate(http_requests_total{job="app",status=~"5.."}[2m])) / clamp_min(sum(rate(http_requests_total{job="app"}[2m])),
+      0.000001) > 3
+    for: 1m
+    labels:
+      severity: warning
+    annotations:
+      summary: HTTP 5xx rate above 3 percent
+  - alert: HighP95Latency
+    expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="app"}[2m])))
+      > 0.300
+    for: 1m
+    labels:
+      severity: warning
+    annotations:
+      summary: p95 latency above 300 ms
+  - alert: DatabaseDown
+    expr: (min(db_up{job="app"}) == 0) or (pg_up{job="postgres"} == 0) or absent(db_up{job="app"})
+    for: 1m
+    labels:
+      severity: critical
+    annotations:
+      summary: Database unreachable or app metrics absent
