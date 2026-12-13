@@ -41,7 +41,7 @@ The Q&A forum stores questions. Each item contains a question title and its deta
 You need Docker with Compose.
 
 ```bash
-cp .env.example .env            # edit the values; never commit .env
+test -f .env || cp .env.example .env            # edit the values; never commit .env
 docker compose up --build       # app + PostgreSQL
 curl localhost:8000/readyz      # {"ready":true,...}
 curl -X POST localhost:8000/api/items -H 'content-type: application/json' -d '{"title":"hello"}'
@@ -78,9 +78,9 @@ secrets are mounted).
 | `DB_PASSWORD` | if `DB_URL` has `${DB_PASSWORD}` | from your secret manager | Filled into `DB_URL` and URL-encoded by the app. |
 | `CLICKHOUSE_URL` | no | `clickhouse://analytics:PW@clickhouse:8123/campus` | Enables the ClickHouse events table. |
 | `STORAGE_BACKEND` | no | `local` · `s3` · `gcs` | Where attachments go. |
-| `BUCKET` | for s3/gcs | `ivanov-230103-files` | Bucket name (or a folder for `local`). |
-| `APP_NAME` | no | `campus-app` | Shown on the home page. |
-| `APP_OWNER` | no | `Ivanov Ivan (230103001)` | **Put your name and ID here.** Shown on `/` and `/info`. |
+| `BUCKET` | for s3/gcs | `dv-bekkhan-tleuov-1091-uploads-<account-id>` | Bucket name (or a folder for `local`). |
+| `APP_NAME` | no | `Q&A forum` | Shown on the home page. |
+| `APP_OWNER` | no | `Tleuov Bekhan` | Project owner. Shown on `/` and `/info`. |
 | `APP_VERSION`, `GIT_SHA` | no | set by your CI | Shown on `/info`; useful to prove which release is running. |
 | `LOG_LEVEL`, `LOG_FORMAT` | no | `INFO`, `json` | Logging. Keep JSON in production. |
 | `PASSWORD_MIN_LENGTH` | no | `13` | Used by the password checker. |
@@ -116,4 +116,136 @@ Interactive API docs: `http://localhost:8000/docs`.
 | `ops/` | Deployment, backup, restore and health checks |
 | `monitoring/` | Prometheus, Grafana and alerts |
 | `logging/` | Fluent Bit to CloudWatch |
-| `.github/workflows/` | GitHub Actions CI |
+| `.github/workflows/` | GitHub Actions CI and CD |
+
+
+## Production environment
+
+| Component | Configuration |
+|---|---|
+| Application | Q&A forum |
+| Owner | Tleuov Bekhan |
+| Cloud | AWS us-east-1 |
+| Infrastructure | Terraform |
+| Cluster | Two-node k3s |
+| Database | Self-hosted PostgreSQL 17 |
+| Analytics | ClickHouse |
+| Object storage | Amazon S3 |
+| Container registry | Amazon ECR |
+| Monitoring | Prometheus and Grafana |
+| Logging | Fluent Bit and CloudWatch |
+| Secrets | AWS Systems Manager Parameter Store |
+| Delivery | GitHub Actions, OIDC and Systems Manager |
+
+## Network architecture
+
+The public EC2 instance runs the k3s control plane and forwards
+outbound traffic for the private subnet. The private EC2 instance
+runs PostgreSQL and ClickHouse.
+
+Both nodes are in the same availability zone.
+The databases use local persistent volumes.
+The cluster has a single control plane.
+
+## Monitoring and dashboards
+
+Start the monitoring tunnel from the project root.
+
+    bash ops/monitoring-tunnel.sh
+
+- Grafana: http://127.0.0.1:13001
+- Prometheus: http://127.0.0.1:19091
+- Prometheus targets: http://127.0.0.1:19091/targets
+- Prometheus alerts: http://127.0.0.1:19091/alerts
+
+The dashboard includes request rate, HTTP error rate, p95 latency,
+database availability, node CPU, memory usage, pod phases and restarts.
+
+## Alert rules
+
+| Alert | Condition |
+|---|---|
+| HighErrorRate | HTTP error rate above 3% |
+| HighP95Latency | p95 latency above 300 ms |
+| DatabaseDown | PostgreSQL unavailable |
+| PodMetricsUnavailable | Pod metrics unavailable |
+
+## Backup and recovery
+
+PostgreSQL backups are scheduled daily at 05:12 UTC.
+Amazon S3 lifecycle rules provide 30-day backup retention.
+
+Run the isolated recovery test with the following command.
+
+    bash ops/restore-drill.sh
+
+The recovery test verifies restored data integrity.
+
+## Operational scripts
+
+| Script | Purpose |
+|---|---|
+| ops/healthcheck.sh | Check application and cluster health |
+| ops/hpa-drill.sh | Test horizontal autoscaling |
+| ops/node-drill.sh | Test application pod rescheduling |
+| ops/rolling-rollback.sh | Test rolling updates and rollback |
+| ops/restore-drill.sh | Verify database recovery |
+| ops/database-checks.sh | Verify analytics and database roles |
+| ops/rotate-db.sh | Rotate database credentials |
+| ops/private-db-check.sh | Check private database connectivity |
+| ops/final-verification.sh | Check alerts and scheduled backups |
+| ops/monitoring-tunnel.sh | Access monitoring services |
+
+Run operational scripts from the repository root.
+Review scripts that modify infrastructure or credentials before execution.
+
+## Troubleshooting
+
+Check application health and Kubernetes resources.
+
+    bash ops/healthcheck.sh
+    source ops/cluster-env.sh
+    "${SSH[@]}" "sudo k3s kubectl get nodes -o wide"
+    "${SSH[@]}" "sudo k3s kubectl -n $NS get pods -o wide"
+    "${SSH[@]}" "sudo k3s kubectl -n $NS get svc,ingress,hpa,pvc"
+    "${SSH[@]}" "sudo k3s kubectl -n $NS get events --sort-by=.metadata.creationTimestamp"
+    "${SSH[@]}" "sudo k3s kubectl -n $NS logs deployment/$NS-app --tail=50"
+    "${SSH[@]}" "sudo systemctl status k3s --no-pager"
+    "${SSH[@]}" "sudo journalctl -u k3s -n 30 --no-pager"
+
+## Deployment and rollback
+
+GitHub Actions runs automated checks before deployment.
+Release deployments require production environment approval.
+
+Inspect deployment history before performing a rollback.
+
+    source ops/cluster-env.sh
+    "${SSH[@]}" "sudo k3s kubectl -n $NS rollout history deployment/$NS-app"
+
+Run the controlled rollback test when required.
+
+    bash ops/rolling-rollback.sh
+
+## Reliability test results
+
+| Test | Observed result |
+|---|---|
+| Horizontal autoscaling | 2 to 4 to 2 replicas |
+| Load test | 8268 successful requests, 0 failures |
+| Pod rescheduling | 17 successful checks, 0 failures |
+| Rolling update and rollback retest | 239 successful requests, 0 failures |
+| PostgreSQL recovery | 10 seconds |
+| Data integrity | Verified |
+| Secret rotation | SSM version 1 to 2 |
+| Automatic backup test | Completed successfully |
+
+## Architecture decisions
+
+- Two-node k3s keeps the cluster lightweight.
+- Private database placement limits external access.
+- S3 stores backups independently of the database node.
+- GitHub OIDC provides temporary AWS credentials for deployment.
+- Prometheus collects metrics and Grafana displays dashboards.
+- Fluent Bit sends container logs to Amazon CloudWatch.
+- Local persistent volumes reduce complexity but depend on node availability.
