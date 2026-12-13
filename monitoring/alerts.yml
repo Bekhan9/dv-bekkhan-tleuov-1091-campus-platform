@@ -24,3 +24,10 @@ groups:
       severity: critical
     annotations:
       summary: Database unreachable or app metrics absent
+  - alert: PodMetricsUnavailable
+    expr: up{job="pod-state"} == 0
+    labels:
+      severity: warning
+    annotations:
+      summary: Pod metrics exporter unavailable for 30 seconds
+    for: 30s
