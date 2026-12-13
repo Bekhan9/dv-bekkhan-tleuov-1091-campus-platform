@@ -21,3 +21,4 @@ data/
 
 # Terraform plans
 *.tfplan
+*credentials*.csv

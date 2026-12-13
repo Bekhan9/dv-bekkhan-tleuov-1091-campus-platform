@@ -14,3 +14,13 @@ deploy
 *.md
 Makefile
 compose.yaml
+# Deployment and local credentials are outside the application image.
+terraform
+k8s
+ops
+monitoring
+logging
+docs
+**/*.pem
+**/*.key
+**/*credentials*.csv
