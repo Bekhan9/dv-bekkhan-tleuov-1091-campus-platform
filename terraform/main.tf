@@ -39,17 +39,10 @@ locals {
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
-data "aws_ami" "ubuntu" {
-  most_recent = true
-  owners      = ["099720109477"]
-  filter {
-    name   = "name"
-    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
-  }
-  filter {
-    name   = "architecture"
-    values = ["x86_64"]
-  }
+variable "ubuntu_ami_id" {
+  description = "Ubuntu 24.04 amd64 AMI for both k3s nodes in us-east-1"
+  type        = string
+  default     = "ami-0f3cf53976cd62294"
 }
 
 resource "aws_vpc" "main" {
@@ -301,7 +294,7 @@ resource "aws_iam_instance_profile" "node" {
 }
 
 resource "aws_instance" "server" {
-  ami                         = data.aws_ami.ubuntu.id
+  ami                         = var.ubuntu_ami_id
   instance_type               = var.instance_type
   subnet_id                   = aws_subnet.public.id
   private_ip                  = local.server_ip
@@ -329,7 +322,7 @@ resource "aws_instance" "server" {
   depends_on  = [aws_route.public, aws_route_table_association.public, aws_iam_role_policy.node]
 }
 resource "aws_instance" "agent" {
-  ami                         = data.aws_ami.ubuntu.id
+  ami                         = var.ubuntu_ami_id
   instance_type               = var.instance_type
   subnet_id                   = aws_subnet.private.id
   private_ip                  = local.agent_ip

@@ -24,3 +24,7 @@ docs
 **/*.pem
 **/*.key
 **/*credentials*.csv
+
+scripts/setup
+
+DevOps_Continuation

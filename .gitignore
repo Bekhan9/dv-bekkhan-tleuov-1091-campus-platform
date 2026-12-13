@@ -22,3 +22,7 @@ data/
 # Terraform plans
 *.tfplan
 *credentials*.csv
+
+/scripts/setup/
+
+/DevOps_Continuation/
