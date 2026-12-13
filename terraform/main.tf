@@ -140,6 +140,24 @@ resource "aws_security_group" "server" {
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
+    cidr_blocks = ["${local.agent_ip}/32"]
+  }
+  # Web mirrors and registry IPs change. Limit this exception to one outbound TCP port.
+  #trivy:ignore:AWS-0104
+  egress {
+    description = "Ubuntu package mirrors"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  # Web mirrors and registry IPs change. Limit this exception to one outbound TCP port.
+  #trivy:ignore:AWS-0104
+  egress {
+    description = "AWS APIs and container registries"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 }
@@ -159,6 +177,24 @@ resource "aws_security_group" "agent" {
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
+    cidr_blocks = ["${local.server_ip}/32"]
+  }
+  # Web mirrors and registry IPs change. Limit this exception to one outbound TCP port.
+  #trivy:ignore:AWS-0104
+  egress {
+    description = "Ubuntu package mirrors"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  # Web mirrors and registry IPs change. Limit this exception to one outbound TCP port.
+  #trivy:ignore:AWS-0104
+  egress {
+    description = "AWS APIs and container registries"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 }
@@ -181,12 +217,20 @@ resource "aws_s3_bucket_public_access_block" "storage" {
   ignore_public_acls      = true
   restrict_public_buckets = true
 }
+resource "aws_kms_key" "storage" {
+  description         = "Forum attachments and database backups"
+  enable_key_rotation = true
+  tags                = { Name = "${local.prefix}-storage" }
+}
+
 resource "aws_s3_bucket_server_side_encryption_configuration" "storage" {
   for_each = aws_s3_bucket.storage
   bucket   = each.value.id
   rule {
+    bucket_key_enabled = true
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.storage.arn
     }
   }
 }
@@ -232,6 +276,14 @@ resource "aws_iam_role_policy" "node" {
       { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
       { Effect = "Allow", Action = ["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage"], Resource = aws_ecr_repository.app.arn },
       { Effect = "Allow", Action = ["s3:ListBucket", "s3:GetBucketLocation"], Resource = [for b in aws_s3_bucket.storage : b.arn] },
+      {
+        Effect   = "Allow"
+        Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
+        Resource = aws_kms_key.storage.arn
+        Condition = {
+          StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" }
+        }
+      },
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"], Resource = [for b in aws_s3_bucket.storage : "${b.arn}/*"] },
       { Effect = "Allow", Action = ["ssm:GetParameter", "ssm:GetParameters"], Resource = "arn:${data.aws_partition.current.partition}:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter/${local.prefix}/*" },
       { Effect = "Allow", Action = ["logs:DescribeLogStreams"], Resource = [aws_cloudwatch_log_group.app.arn, "${aws_cloudwatch_log_group.app.arn}:*"] },
