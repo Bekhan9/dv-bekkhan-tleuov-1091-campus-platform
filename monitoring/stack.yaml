@@ -109,6 +109,12 @@ spec:
     spec:
       containers:
       - name: prometheus
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
         image: prom/prometheus:v3.5.0
         args:
         - --config.file=/etc/prometheus/prometheus.yml
@@ -135,6 +141,9 @@ spec:
       nodeSelector:
         workload-tier: public
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
         fsGroup: 65534
       volumes:
       - name: config
@@ -174,21 +183,32 @@ spec:
         app: dv-bekkhan-tleuov-1091-node-exporter
     spec:
       automountServiceAccountToken: false
-      hostPID: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
       containers:
       - name: node-exporter
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
         image: prom/node-exporter:v1.9.1
         args:
-        - --path.rootfs=/host
+        - --collector.disable-defaults
+        - --collector.cpu
+        - --collector.meminfo
+        - --path.procfs=/host/proc
         - --web.listen-address=:9100
         ports:
         - name: metrics
           containerPort: 9100
         volumeMounts:
         - name: root
-          mountPath: /host
+          mountPath: /host/proc
           readOnly: true
-          mountPropagation: HostToContainer
         resources:
           requests:
             cpu: 30m
@@ -199,7 +219,7 @@ spec:
       volumes:
       - name: root
         hostPath:
-          path: /
+          path: /proc
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -216,8 +236,18 @@ spec:
       labels:
         app: dv-bekkhan-tleuov-1091-postgres-exporter
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
       containers:
       - name: postgres-exporter
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
         image: prometheuscommunity/postgres-exporter:v0.17.1
         env:
         - name: DATA_SOURCE_URI
@@ -322,6 +352,12 @@ spec:
     spec:
       containers:
       - name: grafana
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 472
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
         image: grafana/grafana:12.1.1
         ports:
         - name: http
@@ -337,6 +373,7 @@ spec:
         - name: GF_USERS_ALLOW_SIGN_UP
           value: 'false'
         volumeMounts:
+        - {name: tmp, mountPath: /tmp}
         - name: data
           mountPath: /var/lib/grafana
         - name: config
@@ -361,8 +398,12 @@ spec:
       nodeSelector:
         workload-tier: public
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        seccompProfile: {type: RuntimeDefault}
         fsGroup: 472
       volumes:
+      - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
       - name: data
         persistentVolumeClaim:
           claimName: dv-bekkhan-tleuov-1091-grafana-data
@@ -425,6 +466,10 @@ spec:
       labels: *id001
     spec:
       serviceAccountName: dv-bekkhan-tleuov-1091-prometheus
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
       containers:
       - name: kube-state-metrics
         image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0
@@ -437,6 +482,7 @@ spec:
           tcpSocket:
             port: 8080
         securityContext:
+          readOnlyRootFilesystem: true
           runAsNonRoot: true
           runAsUser: 65534
           allowPrivilegeEscalation: false

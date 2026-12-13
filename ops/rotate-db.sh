@@ -14,6 +14,8 @@ import subprocess
 import sys
 import time
 
+from app.security import check_password
+
 ns, ip = sys.argv[1:]
 name = f"/{ns}/app/runtime"
 app = ns + "-app"
@@ -181,6 +183,9 @@ if v != 1:
     sys.exit("Version already changed. No extra rotation.")
 
 new = dict(old, DB_PASSWORD="Aa9" + secrets.token_hex(24))
+
+if not check_password(new["DB_PASSWORD"], 13, False)["ok"]:
+    sys.exit("Password rejected before writing to SSM")
 
 if read() != (v, old):
     sys.exit("SSM parameter changed externally")

@@ -2,20 +2,7 @@
 set -euo pipefail
 [[ $# -eq 0 ]] || { echo 'Usage: bash ops/install-monitoring.sh' >&2; exit 2; }
 source "$(dirname "$0")/cluster-env.sh"
-# Create a separate cloud-managed Grafana password without printing it or storing it in Git.
-python3 - <<'PY'
-import json, secrets, subprocess, tempfile
-from pathlib import Path
-name = '/dv-bekkhan-tleuov-1091/monitoring/grafana'
-with tempfile.TemporaryDirectory() as tmp:
-    path = Path(tmp) / 'input.json'
-    path.touch(mode=0o600)
-    path.write_text(json.dumps({'Name': name, 'Type': 'SecureString', 'Value': secrets.token_hex(24), 'Overwrite': False}))
-    result = subprocess.run(['aws', 'ssm', 'put-parameter', '--cli-input-json', f'file://{path}'], capture_output=True, text=True)
-    if result.returncode and 'ParameterAlreadyExists' not in result.stderr:
-        raise SystemExit('Could not create Grafana SSM parameter; check authorization.')
-print('Grafana SSM parameter available (value hidden).')
-PY
+bash ops/seed-grafana.sh
 "${SSH[@]}" "sudo bash -s" <<'REMOTE'
 set -euo pipefail
 P=dv-bekkhan-tleuov-1091

@@ -19,6 +19,7 @@ spec:
           restartPolicy: Never
           automountServiceAccountToken: false
           securityContext:
+            runAsNonRoot: true
             runAsUser: 10001
             runAsGroup: 10001
             fsGroup: 10001
@@ -34,6 +35,11 @@ spec:
           initContainers:
           - name: dump
             image: postgres:17.6
+            securityContext:
+              runAsNonRoot: true
+              readOnlyRootFilesystem: true
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL]}
             command:
             - bash
             - -ec
@@ -62,6 +68,11 @@ spec:
           - name: upload
             image: __APP_IMAGE__
             imagePullPolicy: IfNotPresent
+            securityContext:
+              runAsNonRoot: true
+              readOnlyRootFilesystem: true
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL]}
             command:
             - python
             - -c

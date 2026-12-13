@@ -53,3 +53,5 @@ jobs:
           scan-ref: terraform
           severity: HIGH,CRITICAL
           exit-code: '1'
+      - name: Scan Kubernetes manifests and enforce reviewed exceptions
+        run: bash ops/check-manifests.sh

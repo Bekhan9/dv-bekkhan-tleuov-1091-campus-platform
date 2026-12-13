@@ -7,6 +7,14 @@ data:
   10-init.sh: |
     #!/bin/bash
     set -euo pipefail
+    for key in ADMIN_PASSWORD DB_PASSWORD RO_PASSWORD POSTGRES_PASSWORD; do
+      pw="${!key}"
+      if (( ${#pw} < 13 )) || [[ ! $pw =~ [A-Z] || ! $pw =~ [a-z] || ! $pw =~ [0-9] ]]; then
+        echo "Database password policy rejected $key" >&2
+        exit 1
+      fi
+    done
+    unset pw
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
     \getenv admin_pw ADMIN_PASSWORD
     \getenv rw_pw DB_PASSWORD
@@ -62,10 +70,16 @@ spec:
     metadata:
       labels: {app: dv-bekkhan-tleuov-1091-postgres}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
       nodeSelector: {workload-tier: private}
       containers:
         - name: postgres
           image: postgres:17.6
+          securityContext:
+            allowPrivilegeEscalation: false
+            seccompProfile: {type: RuntimeDefault}
           ports: [{containerPort: 5432}]
           env:
             - {name: POSTGRES_DB, value: campus}
@@ -121,10 +135,16 @@ spec:
     metadata:
       labels: {app: dv-bekkhan-tleuov-1091-clickhouse}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
       nodeSelector: {workload-tier: private}
       containers:
         - name: clickhouse
           image: clickhouse/clickhouse-server:25.3
+          securityContext:
+            allowPrivilegeEscalation: false
+            seccompProfile: {type: RuntimeDefault}
           ports: [{containerPort: 8123}, {containerPort: 9000}]
           env:
             - {name: CLICKHOUSE_DB, value: campus}
