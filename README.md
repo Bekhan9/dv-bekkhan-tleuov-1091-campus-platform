@@ -1,17 +1,28 @@
 # Q&A forum — DevOps 2 Final Project
 
-> **CSS4003 DevOps 2 — Final Project template (Narxoz University).** Click **“Use this template”** to create your own public repo.
-> Assignment: [final-project.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project.pdf) · Rubric: [final-project-rubric.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project-rubric.pdf) · Report template: [final-project-report-template.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project-report-template.pdf) · Free tier guide: [free-tier-guide.pdf](https://weeebdev-edu.github.io/css4003/pdfs/free-tier-guide.pdf)
+CSS4003 DevOps 2 final project. A FastAPI forum stores questions in PostgreSQL,
+records write events in ClickHouse and stores attachments in Amazon S3.
 
+```mermaid
+flowchart LR
+    User --> Traefik
+    Traefik --> App["FastAPI pods"]
+    App --> PostgreSQL["Private PostgreSQL"]
+    App --> ClickHouse["Private ClickHouse"]
+    App --> S3["S3 attachments"]
+```
 
-A small, production-shaped web service that you **deploy and operate** for your
-final project. The app is done for you, already observable and configurable.
-Your job is everything around it: infrastructure, containers, orchestration,
-CI/CD, secrets, monitoring, logging, security and the database.
+## Cloud deployment
 
-Click **Use this template** to create your own repository (public, so it works
-as a portfolio). Read your course's final-project assignment for the exact
-requirements and your personal variant.
+1. Configure your AWS operator profile and SSH key. Follow [Terraform setup](terraform/README.md) to provision the VPC, k3s nodes, S3, ECR and CloudWatch.
+2. Build the application for linux/amd64, sign in to ECR using the AWS CLI and push the image using its full Git SHA as the tag.
+3. Run `bash ops/deploy.sh <sha>` from the repository root with the operator AWS profile selected.
+4. Run `bash ops/healthcheck.sh`, `bash ops/backup.sh` and `bash ops/restore.sh`.
+5. Run `bash ops/install-monitoring.sh` and open Grafana at [localhost:13001](http://127.0.0.1:13001) via `bash ops/monitoring-tunnel.sh`. See [CloudWatch logging](logging/README.md) for the Fluent Bit installation.
+6. For rollback, on the k3s server run `sudo k3s kubectl -n dv-bekkhan-tleuov-1091 rollout undo deployment/dv-bekkhan-tleuov-1091-app` and check rollout status and `/info`.
+
+GitHub Actions checks pull requests and main. See [architecture decisions](docs/adr),
+[dashboard JSON](monitoring/red-dashboard.json) and [Changelog](CHANGELOG.md).
 
 ## What the app does
 
@@ -95,39 +106,14 @@ Never put access keys in the image, the repo or `.env` files you commit.
 
 Interactive API docs: `http://localhost:8000/docs`.
 
-## What's in the repo
+## Project layout
 
-```
-app/                 the service (FastAPI, SQLAlchemy, prometheus-client)
-app/sql/             EXAMPLE least-privilege roles for PostgreSQL / MySQL, ClickHouse DDL
-tests/               pytest suite (uses SQLite, no services needed)
-Dockerfile           multi-stage, non-root, with HEALTHCHECK
-compose.yaml         LOCAL development only
-deploy/local/        Prometheus + Grafana config for the local monitoring profile
-.github/workflows/   ci.yml: lint + tests only
-```
-
-## What is deliberately left for you
-
-The template stops at "runs on my laptop". Your project adds, depending on your
-course and variant:
-
-- **Infrastructure as code** (Terraform) for your cloud: AWS **or** GCP.
-- **Networking**: your own VPC, subnets and firewall rules; the database is
-  never reachable from the internet.
-- **Orchestration**: Kubernetes manifests or a Helm chart (Deployment,
-  Service, Ingress, probes using `/healthz` and `/readyz`, resource limits,
-  autoscaling), or the platform your variant requires.
-- **Database**: your own PostgreSQL / MySQL (and ClickHouse if your variant
-  has it) with separate roles (`admin`, `app_rw`, `app_ro`), a password policy
-  and backups. Start from `app/sql/`, then harden it.
-- **Secrets**: a cloud secret manager (AWS Secrets Manager / SSM Parameter
-  Store, or GCP Secret Manager), delivered to the app as env vars or files.
-- **CI/CD**: extend `ci.yml` with image build, security checks (secret scan,
-  image scan, dependency audit, password policy), push to a registry, deploy
-  and rollback.
-- **Monitoring and logging**: scrape `/metrics`, dashboards, alert rules,
-  central collection of the JSON logs.
-
-Keep the app code mostly as it is: you're graded on how you build, ship, secure
-and run it, not on new features.
+| Path | Purpose |
+|---|---|
+| `app/` | FastAPI service and database access |
+| `terraform/` | AWS infrastructure and k3s bootstrap |
+| `k8s/` | App, databases, HPA and backup CronJob |
+| `ops/` | Deployment, backup, restore and health checks |
+| `monitoring/` | Prometheus, Grafana and alerts |
+| `logging/` | Fluent Bit to CloudWatch |
+| `.github/workflows/` | GitHub Actions CI |
