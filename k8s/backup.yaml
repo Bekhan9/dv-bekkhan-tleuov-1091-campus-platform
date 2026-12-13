@@ -1,0 +1,90 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dv-bekkhan-tleuov-1091-backup
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  schedule: 12 5 * * *
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          nodeSelector:
+            workload-tier: private
+          imagePullSecrets:
+          - name: dv-bekkhan-tleuov-1091-ecr
+          volumes:
+          - name: dump
+            emptyDir: {}
+          initContainers:
+          - name: dump
+            image: postgres:17.6
+            command:
+            - bash
+            - -ec
+            - set -euo pipefail; umask 077; pg_dump -h "$PGHOST" -U postgres -d campus
+              -Fc -f /backup/campus.dump; pg_restore --list /backup/campus.dump >/dev/null;
+              test -s /backup/campus.dump; echo "Database dump validated"
+            env:
+            - name: PGHOST
+              value: dv-bekkhan-tleuov-1091-postgres
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dv-bekkhan-tleuov-1091-runtime
+                  key: POSTGRES_PASSWORD
+            volumeMounts:
+            - name: dump
+              mountPath: /backup
+            resources:
+              requests:
+                cpu: 100m
+                memory: 128Mi
+              limits:
+                cpu: 500m
+                memory: 512Mi
+          containers:
+          - name: upload
+            image: __APP_IMAGE__
+            imagePullPolicy: IfNotPresent
+            command:
+            - python
+            - -c
+            - 'import boto3, os, datetime; key = "postgresql/campus-" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+              + ".dump"; s3 = boto3.client("s3", region_name="us-east-1"); bucket
+              = os.environ["BACKUP_BUCKET"]; s3.upload_file("/backup/campus.dump",
+              bucket, key); print("Backup uploaded: s3://" + bucket + "/" + key);
+              print("Bytes:", s3.head_object(Bucket=bucket, Key=key)["ContentLength"])'
+            env:
+            - name: BACKUP_BUCKET
+              value: __BACKUP_BUCKET__
+            - name: AWS_REGION
+              value: us-east-1
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            volumeMounts:
+            - name: dump
+              mountPath: /backup
+              readOnly: true
+            resources:
+              requests:
+                cpu: 100m
+                memory: 128Mi
+              limits:
+                cpu: 500m
+                memory: 512Mi
