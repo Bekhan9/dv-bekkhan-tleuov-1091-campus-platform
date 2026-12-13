@@ -28,7 +28,7 @@ data:
     \  - source_labels:\n    - __meta_kubernetes_pod_phase\n    action: keep\n   \
     \ regex: Running\n  - source_labels:\n    - __meta_kubernetes_pod_name\n    target_label:\
     \ pod\n  - source_labels:\n    - __meta_kubernetes_pod_node_name\n    target_label:\
-    \ node\n"
+    \ node\n- job_name: pod-state\n  static_configs:\n  - targets:\n    - dv-bekkhan-tleuov-1091-pod-metrics:8080\n"
   alerts.yml: "groups:\n- name: dv-bekkhan-tleuov-1091-alerts\n  rules:\n  - alert:\
     \ HighErrorRate\n    expr: 100 * sum(rate(http_requests_total{job=\"app\",status=~\"\
     5..\"}[2m])) / clamp_min(sum(rate(http_requests_total{job=\"app\"}[2m])),\n  \
@@ -39,7 +39,10 @@ data:
     \    annotations:\n      summary: p95 latency above 300 ms\n  - alert: DatabaseDown\n\
     \    expr: (min(db_up{job=\"app\"}) == 0) or (pg_up{job=\"postgres\"} == 0) or\
     \ absent(db_up{job=\"app\"})\n    for: 1m\n    labels:\n      severity: critical\n\
-    \    annotations:\n      summary: Database unreachable or app metrics absent\n"
+    \    annotations:\n      summary: Database unreachable or app metrics absent\n\
+    \  - alert: PodMetricsUnavailable\n    expr: up{job=\"pod-state\"} == 0\n    labels:\n\
+    \      severity: warning\n    annotations:\n      summary: Pod metrics exporter\
+    \ unavailable for 30 seconds\n    for: 30s\n"
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -250,25 +253,44 @@ data:
   dashboards.yaml: "apiVersion: 1\nproviders:\n- name: forum\n  options:\n    path:\
     \ /etc/grafana/dashboards\n  type: file\n"
   red.json: '{"title": "Q&A Forum - RED", "uid": "dv-bekkhan-tleuov-1091-red", "schemaVersion":
-    39, "version": 1, "refresh": "15s", "panels": [{"id": 1, "title": "Request rate",
+    39, "version": 2, "refresh": "15s", "panels": [{"id": 1, "title": "Request rate",
     "type": "timeseries", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8}, "datasource":
     {"type": "prometheus", "uid": "forum-prometheus"}, "targets": [{"refId": "A",
     "expr": "sum(rate(http_requests_total{job=\"app\"}[2m]))"}], "fieldConfig": {"defaults":
     {"unit": "reqps"}, "overrides": []}, "options": {}}, {"id": 2, "title": "HTTP
     error rate", "type": "timeseries", "gridPos": {"x": 12, "y": 0, "w": 12, "h":
     8}, "datasource": {"type": "prometheus", "uid": "forum-prometheus"}, "targets":
-    [{"refId": "A", "expr": "100 * sum(rate(http_requests_total{job=\"app\",status=~\"5..\"}[2m]))
-    / clamp_min(sum(rate(http_requests_total{job=\"app\"}[2m])), 0.000001)"}], "fieldConfig":
-    {"defaults": {"unit": "percent"}, "overrides": []}, "options": {}}, {"id": 3,
-    "title": "p95 latency", "type": "timeseries", "gridPos": {"x": 0, "y": 8, "w":
-    12, "h": 8}, "datasource": {"type": "prometheus", "uid": "forum-prometheus"},
-    "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"app\"}[2m])))"}],
+    [{"refId": "A", "expr": "100 * (sum(rate(http_requests_total{job=\"app\",status=~\"5..\"}[2m]))
+    or (0 * sum(up{job=\"app\"} == 1))) / clamp_min(sum(rate(http_requests_total{job=\"app\"}[2m])),
+    0.000001)"}], "fieldConfig": {"defaults": {"unit": "percent"}, "overrides": []},
+    "options": {}}, {"id": 3, "title": "p95 latency", "type": "timeseries", "gridPos":
+    {"x": 0, "y": 8, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid":
+    "forum-prometheus"}, "targets": [{"refId": "A", "expr": "histogram_quantile(0.95,
+    sum by (le) (rate(http_request_duration_seconds_bucket{job=\"app\"}[2m])))"}],
     "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "options": {}}, {"id":
     4, "title": "Database available", "type": "timeseries", "gridPos": {"x": 12, "y":
     8, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "forum-prometheus"},
     "targets": [{"refId": "A", "expr": "pg_up{job=\"postgres\"}"}], "fieldConfig":
-    {"defaults": {"unit": "none"}, "overrides": []}, "options": {}}], "time": {"from":
-    "now-30m", "to": "now"}}'
+    {"defaults": {"unit": "none"}, "overrides": []}, "options": {}}, {"id": 5, "title":
+    "Node CPU used", "type": "timeseries", "gridPos": {"x": 0, "y": 16, "w": 12, "h":
+    8}, "datasource": {"type": "prometheus", "uid": "forum-prometheus"}, "targets":
+    [{"refId": "A", "expr": "100 * (1 - avg by (node) (rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[2m])))",
+    "legendFormat": "{{node}}"}], "fieldConfig": {"defaults": {"unit": "percent"},
+    "overrides": []}, "options": {}}, {"id": 6, "title": "Node memory used", "type":
+    "timeseries", "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8}, "datasource": {"type":
+    "prometheus", "uid": "forum-prometheus"}, "targets": [{"refId": "A", "expr": "100
+    * (1 - node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"})",
+    "legendFormat": "{{node}}"}], "fieldConfig": {"defaults": {"unit": "percent"},
+    "overrides": []}, "options": {}}, {"id": 7, "title": "Pods by phase", "type":
+    "timeseries", "gridPos": {"x": 0, "y": 24, "w": 12, "h": 8}, "datasource": {"type":
+    "prometheus", "uid": "forum-prometheus"}, "targets": [{"refId": "A", "expr": "sum
+    by (phase) (kube_pod_status_phase{job=\"pod-state\"})", "legendFormat": "{{phase}}"}],
+    "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}, "options": {}},
+    {"id": 8, "title": "Container restarts per current pod", "type": "timeseries",
+    "gridPos": {"x": 12, "y": 24, "w": 12, "h": 8}, "datasource": {"type": "prometheus",
+    "uid": "forum-prometheus"}, "targets": [{"refId": "A", "expr": "sum by (pod) (kube_pod_container_status_restarts_total{job=\"pod-state\"})",
+    "legendFormat": "{{pod}}"}], "fieldConfig": {"defaults": {"unit": "short"}, "overrides":
+    []}, "options": {}}], "time": {"from": "now-15m", "to": "now"}}'
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -375,3 +397,56 @@ spec:
   - name: http
     port: 3000
     targetPort: 3000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-bekkhan-tleuov-1091-pod-metrics
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  selector:
+    app: dv-bekkhan-tleuov-1091-pod-metrics
+  ports:
+  - port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dv-bekkhan-tleuov-1091-pod-metrics
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: dv-bekkhan-tleuov-1091-pod-metrics
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: dv-bekkhan-tleuov-1091-prometheus
+      containers:
+      - name: kube-state-metrics
+        image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0
+        args:
+        - --resources=pods
+        - --namespaces=dv-bekkhan-tleuov-1091
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 25m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
