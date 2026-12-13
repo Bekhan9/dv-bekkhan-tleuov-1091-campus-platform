@@ -42,13 +42,13 @@ jobs:
       - name: Build application image
         run: docker build --tag campus-app:ci .
       - name: Scan application image
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           image-ref: campus-app:ci
           severity: HIGH,CRITICAL
           exit-code: '1'
       - name: Scan Terraform
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           scan-type: config
           scan-ref: terraform
