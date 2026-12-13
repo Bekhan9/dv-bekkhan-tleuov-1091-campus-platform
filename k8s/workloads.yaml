@@ -15,8 +15,6 @@ data:
   AWS_DEFAULT_REGION: us-east-1
   LOG_LEVEL: INFO
   LOG_FORMAT: json
-  PASSWORD_MIN_LENGTH: '13'
-  PASSWORD_REQUIRE_SYMBOL: 'false'
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -35,6 +33,12 @@ spec:
       labels: {app: dv-bekkhan-tleuov-1091-app}
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
       terminationGracePeriodSeconds: 45
       imagePullSecrets: [{name: dv-bekkhan-tleuov-1091-ecr}]
       affinity:
@@ -56,6 +60,8 @@ spec:
           ports: [{name: http, containerPort: 8000}]
           envFrom: [{configMapRef: {name: dv-bekkhan-tleuov-1091-app-config}}]
           env:
+            - {name: PASSWORD_MIN_LENGTH, value: '13'}
+            - {name: PASSWORD_REQUIRE_SYMBOL, value: 'false'}
             - name: DB_PASSWORD
               valueFrom: {secretKeyRef: {name: dv-bekkhan-tleuov-1091-runtime, key: DB_PASSWORD}}
             - name: SECRET_KEY
@@ -64,7 +70,10 @@ spec:
               valueFrom: {secretKeyRef: {name: dv-bekkhan-tleuov-1091-runtime, key: CLICKHOUSE_PASSWORD}}
             - name: CLICKHOUSE_URL
               value: 'clickhouse://analytics:$(CLICKHOUSE_PASSWORD)@dv-bekkhan-tleuov-1091-clickhouse:8123/campus'
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
           securityContext:
+            readOnlyRootFilesystem: true
             runAsNonRoot: true
             runAsUser: 10001
             allowPrivilegeEscalation: false

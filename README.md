@@ -249,3 +249,10 @@ Run the controlled rollback test when required.
 - Prometheus collects metrics and Grafana displays dashboards.
 - Fluent Bit sends container logs to Amazon CloudWatch.
 - Local persistent volumes reduce complexity but depend on node availability.
+
+## Manifest checks
+
+Run `bash ops/check-manifests.sh` before opening a pull request.
+
+See the [security review](docs/security-review.md) and
+[SSM bootstrap instructions](terraform/README.md#ssm-on-a-fresh-installation).

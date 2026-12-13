@@ -40,6 +40,7 @@ spec:
     metadata:
       labels: {app: dv-bekkhan-tleuov-1091-fluent-bit}
     spec:
+      securityContext: {seccompProfile: {type: RuntimeDefault}}
       automountServiceAccountToken: false
       containers:
         - name: fluent-bit
@@ -47,6 +48,7 @@ spec:
           command: [/fluent-bit/bin/fluent-bit]
           args: [-c, /config/fluent-bit.conf]
           securityContext:
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
             seccompProfile: {type: RuntimeDefault}
