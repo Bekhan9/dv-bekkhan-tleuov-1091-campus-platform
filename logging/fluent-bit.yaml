@@ -1,0 +1,66 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dv-bekkhan-tleuov-1091-fluent-bit
+  namespace: dv-bekkhan-tleuov-1091
+data:
+  fluent-bit.conf: |
+    [SERVICE]
+        Flush         5
+        Log_Level     info
+        Parsers_File  /fluent-bit/etc/parsers.conf
+
+    [INPUT]
+        Name              tail
+        Path              /var/log/containers/*.log
+        Exclude_Path      /var/log/containers/*fluent-bit*.log
+        Tag               kube.*
+        multiline.parser  docker, cri
+        DB                /var/lib/fluent-bit/containers.db
+        Mem_Buf_Limit     20MB
+        Skip_Long_Lines   On
+
+    [OUTPUT]
+        Name                cloudwatch_logs
+        Match               kube.*
+        region              us-east-1
+        log_group_name      dv-bekkhan-tleuov-1091-logs
+        log_stream_prefix   containers-
+        auto_create_group   Off
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: dv-bekkhan-tleuov-1091-fluent-bit
+  namespace: dv-bekkhan-tleuov-1091
+spec:
+  selector:
+    matchLabels: {app: dv-bekkhan-tleuov-1091-fluent-bit}
+  template:
+    metadata:
+      labels: {app: dv-bekkhan-tleuov-1091-fluent-bit}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: fluent-bit
+          image: public.ecr.aws/aws-observability/aws-for-fluent-bit:stable
+          command: [/fluent-bit/bin/fluent-bit]
+          args: [-c, /config/fluent-bit.conf]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 192Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: logs, mountPath: /var/log, readOnly: true}
+            - {name: offsets, mountPath: /var/lib/fluent-bit}
+      volumes:
+        - name: config
+          configMap: {name: dv-bekkhan-tleuov-1091-fluent-bit}
+        - name: logs
+          hostPath: {path: /var/log, type: Directory}
+        - name: offsets
+          hostPath: {path: /var/lib/dv-fluent-bit, type: DirectoryOrCreate}
