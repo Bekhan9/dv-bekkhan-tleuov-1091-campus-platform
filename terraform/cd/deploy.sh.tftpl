@@ -1,0 +1,47 @@
+#!/bin/sh
+exec /bin/bash <<'FORUM_DEPLOY'
+export PATH="/usr/local/bin:/usr/bin:/bin:/snap/bin:$PATH"
+set -euo pipefail
+
+sha="$SSM_ImageSha"
+release="$SSM_Release"
+[[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+[[ "$release" =~ ^(main|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]
+
+namespace="${prefix}"
+registry="${registry}"
+deployment="$namespace-app"
+kubectl=(k3s kubectl -n "$namespace")
+
+# Send a fresh ECR pull credential directly to Kubernetes over stdin.
+aws ecr get-login-password --region us-east-1 | python3 -c '
+import base64, json, sys
+registry = sys.argv[1]
+auth = base64.b64encode(("AWS:" + sys.stdin.read().strip()).encode()).decode()
+config = json.dumps({"auths": {registry: {"auth": auth}}})
+namespace = sys.argv[2]
+print(json.dumps({
+    "apiVersion": "v1", "kind": "Secret",
+    "metadata": {"name": namespace + "-ecr", "namespace": namespace},
+    "type": "kubernetes.io/dockerconfigjson",
+    "data": {".dockerconfigjson": base64.b64encode(config.encode()).decode()}
+}))
+' "$registry" "$namespace" | "$${kubectl[@]}" apply --server-side -f -
+
+image="$registry/$deployment:$sha"
+patch=$(python3 -c '
+import json, sys
+image, sha, release = sys.argv[1:]
+env = [{"name": "GIT_SHA", "value": sha}, {"name": "APP_VERSION", "value": release}]
+print(json.dumps({"spec": {"template": {"spec": {"containers": [
+    {"name": "app", "image": image, "env": env}
+]}}}}))
+' "$image" "$sha" "$release")
+"$${kubectl[@]}" patch "deployment/$deployment" --type=strategic -p "$patch"
+"$${kubectl[@]}" rollout status "deployment/$deployment" --timeout=240s
+"$${kubectl[@]}" exec "deployment/$deployment" -- python -c '
+import urllib.request
+with urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=10) as response:
+    print(response.read().decode())
+'
+FORUM_DEPLOY

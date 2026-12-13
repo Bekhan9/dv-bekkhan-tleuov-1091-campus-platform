@@ -1,0 +1,77 @@
+name: Deploy forum
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      rollback_sha:
+        description: Existing 40-character ECR SHA tag to deploy to production
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: github.event_name != 'workflow_dispatch'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    if: >-
+      ${{ !cancelled() &&
+          (needs.ci.result == 'success' ||
+           (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_type == 'tag' && 'prod' || github.event_name == 'workflow_dispatch' && 'prod' || 'main' }}
+    concurrency:
+      group: forum-k3s-deployment
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-1
+      SERVER_ID: ${{ vars.FORUM_SERVER_ID }}
+      AWS_ROLE_ARN: ${{ github.ref_type == 'tag' && vars.FORUM_PROD_ROLE_ARN || github.event_name == 'workflow_dispatch' && vars.FORUM_PROD_ROLE_ARN || vars.FORUM_MAIN_ROLE_ARN }}
+      REPOSITORY: dv-bekkhan-tleuov-1091-app
+      DOCUMENT: dv-bekkhan-tleuov-1091-deploy-app
+      AWS_PAGER: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the revision to deploy
+        env:
+          EVENT: ${{ github.event_name }}
+          ROLLBACK_SHA: ${{ inputs.rollback_sha }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          release=main
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            sha=$ROLLBACK_SHA
+          elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            release=$GITHUB_REF_NAME
+            [[ "$release" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            git merge-base --is-ancestor "$sha" origin/main
+          fi
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$SERVER_ID" =~ ^i-[a-f0-9]+$ ]]
+          [[ -n "$AWS_ROLE_ARN" ]]
+          printf 'IMAGE_SHA=%s\nRELEASE=%s\nEVENT=%s\n' "$sha" "$release" "$EVENT" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Publish the immutable SHA and release tags
+        run: bash ops/publish-image.sh
+
+      - name: Deploy through AWS Systems Manager
+        run: bash ops/ssm-deploy.sh
