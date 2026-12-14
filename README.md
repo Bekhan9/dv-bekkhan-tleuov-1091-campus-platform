@@ -1,5 +1,12 @@
 # Q&A forum — DevOps 2 Final Project
 
+## Project demonstration
+
+[Watch the Q&A Forum demo video](https://drive.google.com/file/d/1w5hY6YM7E1ONKayMS7D8XGQoTUWC0xhI/view?usp=drive_link)
+
+The demonstration covers the deployed application, CI/CD, Kubernetes, monitoring and cloud logging.
+
+
 CSS4003 DevOps 2 final project. A FastAPI forum stores questions in PostgreSQL,
 records write events in ClickHouse and stores attachments in Amazon S3.
 
